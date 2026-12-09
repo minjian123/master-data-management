@@ -128,4 +128,6 @@ class ApplicationFactory(BaseServiceApplicationFactory):
             settings: 应用配置（取本服务标识）。
         """
         app.state.branch_handlers = build_branch_handlers(app)
-        app.state.seed_executor = MdmSeedExecutor(service_key=str(settings.app.service or SERVICE_NAME))
+        # 种子执行器（07B `02_07`）：先用 mdm 子类登记（覆写目标库归属自检与留痕），
+        # 基座装配末尾的默认 `SeedExecutor` 遇到已登记的 `op` 会幂等跳过——两者同一时序、不重复登记。
+        MdmSeedExecutor(service_key=str(settings.app.service or SERVICE_NAME)).register(app.state.branch_handlers)
