@@ -7,6 +7,7 @@
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from bms_core.core.config import Settings, get_settings
@@ -65,23 +66,25 @@ _KEPT_ENV_PREFIXES = ("BMS_TEST_", "BMS_BACKEND_ROOT")
 
 
 @pytest.fixture(autouse=True)
-def isolate_settings(
-    monkeypatch: pytest.MonkeyPatch, shared_platform_db_url: str, shared_tenant_db_url: str
-) -> Iterator[None]:
+def isolate_settings(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[None]:
     """隔离配置：清 `BMS_` 环境变量 → 固定 test 环境 → **共享测试库** → 关闭外部真实实现。
 
     注意 `BMS_BACKEND_ROOT` **必须保留**：它由 `mdm` 包导入期声明（路径依赖接入 bms 源码后，
     基座按它定位本仓 `config.toml` / 迁移链）。清掉会让配置定位回落到 bms 仓的 `config.toml`
     （Redis 幂等存储 / 缓存等真实实现被启用），用例随后连不上 Redis 而报 503。
 
-    **单库化（04-6-2 批 5）**：平台库 / 租户库一律指向 `.cache/test/{platform,tenant}.db`
-    （准备集 `tests_support.shared_db` 一次性建表播种），用例靠命名空间叠加、不再每例一份临时库；
+    **单库化（04-6-2 批 5）**：平台库 / 租户库一律指向共享测试库（准备集
+    `tests_support.shared_db` 一次性建表播种），用例靠命名空间叠加、不再每例一份临时库；
     `own_db` 白名单文件（迁移 / 运维 CLI / 播种编排）显式依赖 `isolated_*_db_url` 走独占库。
+
+    **`no_shared_db`（07B `02_07`）**：纯单元 / 自建临时库的用例不参与共享库准备——共享库的
+    建 / 删 / 改结构只由初始化通道负责（《测试规范》「测试库与数据隔离」），用例只为跑通而
+    拉起共享库会话准备会把「库未就绪」变成用例的前置条件，属违规。故这类用例加
+    `@pytest.mark.no_shared_db`，本夹具即**不请求**共享库连接串（会话级准备不 SETUP）。
 
     Args:
         monkeypatch: pytest monkeypatch 夹具。
-        shared_platform_db_url: 共享平台库连接串（会话级）。
-        shared_tenant_db_url: 共享租户库连接串（会话级）。
+        request: 用例请求对象（读 `no_shared_db` 标记）。
 
     Yields:
         None: 用例运行期。
@@ -94,8 +97,10 @@ def isolate_settings(
     monkeypatch.setenv("BMS_DATABASE__SQLITE_DIR", "")
     monkeypatch.setenv("BMS_DATABASE__PLATFORM__URL_TEMPLATE", "")
     monkeypatch.setenv("BMS_DATABASE__TENANTS__URL_TEMPLATE", "")
-    monkeypatch.setenv("BMS_DATABASE__PLATFORM__URL", shared_platform_db_url)
-    monkeypatch.setenv("BMS_DATABASE__TENANTS__URL", shared_tenant_db_url)
+    node: Any = getattr(request, "node", None)
+    if not callable(getattr(node, "get_closest_marker", None)) or node.get_closest_marker("no_shared_db") is None:
+        monkeypatch.setenv("BMS_DATABASE__PLATFORM__URL", request.getfixturevalue("shared_platform_db_url"))
+        monkeypatch.setenv("BMS_DATABASE__TENANTS__URL", request.getfixturevalue("shared_tenant_db_url"))
     # 单测不走上报 / 拉取注册表的启动链（基座 `registry.register_on_startup` 文档口径：单测置 false）。
     # 生产 / 部署态仍为 true：启动期上报本仓清单并投影平台权威快照，失败拒启。
     monkeypatch.setenv("BMS_REGISTRY__REGISTER_ON_STARTUP", "false")

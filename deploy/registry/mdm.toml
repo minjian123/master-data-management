@@ -147,22 +147,23 @@ default_consumers = ["platform"]
 # 声明即「模块路径 + 入口 + 依赖顺序」；执行归平台统一编排（07B `02_03`）。
 # 入口签名 = 基座分支处理器范式 `async def entry(session, args) -> None`（不自行 commit）。
 #
-# 注意 db_key：权限码表（sys_business / sys_permission / sys_action）归**平台服务库**，
-# 故本种子写 platform_platform，而非 mdm 自己的库；服务身份仍是 mdm（产品声明、平台调度、产品执行）。
+# 执行归属（07B `02_07`）：**写哪个库就由哪个单元执行**——`db_key` 的归属单元必须等于 `service`，
+# 装载期与注册通道双处校验。故本产品只声明写**本产品库**的种子（相对键 `tenant_{tenant}` 即本单元库）；
+# 权限码等写平台库（`sys_business` / `sys_permission`）的数据由平台通用种子按
+# `[[collaborations]] kind = "codes"` 的声明落地，不在本文件声明种子。
 
 [[seeds]]
-name = "mdm-admin-codes"
+name = "mdm-default-org"
 service = "mdm"
-db_key = "platform_platform"
-module = "mdm.seeds.permissions"
-entry = "seed_admin_codes"
+db_key = "tenant_{tenant}"
+module = "mdm.seeds.org"
+entry = "seed_default_org"
 after = []
-description = "管理面业务码与权限码（业务码 mdm + 查询 / 新建 / 修改 / 删除）"
+description = "默认组织数据（根部门一条，写本产品租户库）"
 status = "enabled"
 
 [seeds.tables]
-sys_business = "code"
-sys_permission = "business_id,action_id"
+mdm_dept = "code"
 
 # ---- 错误码（第七类记录）----
 # 段位取自本文件服务行 `errcode_segment = "33"`（6 位码 = 2 位段 + 4 位序号，不手写段）；

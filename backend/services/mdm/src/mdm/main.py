@@ -27,6 +27,7 @@ from mdm import CONTRACT_VERSION, SERVICE_NAME, SERVICE_TITLE, __version__
 from mdm.api.router import api_router
 from mdm.events import register_product_event_contracts
 from mdm.services.branch_handlers import build_branch_handlers
+from mdm.services.seed_executor import MdmSeedExecutor
 from services.form_registry import form_records
 from services.module_registry import MDM_SERVICE_RECORDS
 from services.table_registry import MDM_TABLE_RECORDS
@@ -114,15 +115,17 @@ class ApplicationFactory(BaseServiceApplicationFactory):
         return ConcurrentStableList([bootstrap_remote_capability_grants])
 
     def configure_service(self, app: FastAPI, settings: Settings) -> None:
-        """注入组织域专属 state：**XA 分支处理器登记表**（参与方能力）。
+        """注入组织域专属 state：**XA 分支处理器登记表**（参与方能力）与**种子执行器**。
 
         四组分配 `op`（`mdm.{user-posts,user-depts,role-posts,role-depts}.assign`）映射到本域
         **已有服务层方法**（不复制业务逻辑）；`[transaction_manager].provider` 缺省为空 ⇒ 参与方为
         占位实现，分支协议动作**明确拒绝**（`10013` / 503），不静默降级。
+        种子执行器换成 mdm 子类（07B `02_07`）：基座默认实现照旧登记本服务种子，子类只加
+        「目标库归属自检 + 留痕」，装配末尾统一登记（故此处只落 state，不重复登记）。
 
         Args:
             app: 应用实例。
-            settings: 应用配置（本钩子不使用，保持基类签名）。
+            settings: 应用配置（取本服务标识）。
         """
-        del settings
         app.state.branch_handlers = build_branch_handlers(app)
+        app.state.seed_executor = MdmSeedExecutor(service_key=str(settings.app.service or SERVICE_NAME))
