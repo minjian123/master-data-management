@@ -31,6 +31,9 @@ x-service-env: &service-env
   # 外部依赖（Compose DNS，禁硬编码 IP）
   BMS_REDIS__URL: ${BMS_REDIS__URL:-redis://redis:6379/0}
   BMS_TRACER__OTLP_ENDPOINT: ${BMS_TRACER__OTLP_ENDPOINT:-http://otel-collector:4318}
+  # 事务参与方（07B `02_07`）：产品种子分支在**本进程**执行 XA，必须启用真实参与方；
+  # 缺省 null 占位会让 `/api/v1/txn/branches` 直接 503（2026-12-09 实测）
+  BMS_TRANSACTION_MANAGER__PROVIDER: ${BMS_TRANSACTION_MANAGER__PROVIDER:-xa}
   # 服务间同步调用（http + Compose DNS 基址模板；出站附自签服务 JWT）
   BMS_SERVICE_CLIENT__PROVIDER: http
   BMS_SERVICE_CLIENT__OPTIONS: '{"base_url_template":"http://{service}:8000","attach_service_token":true}'
