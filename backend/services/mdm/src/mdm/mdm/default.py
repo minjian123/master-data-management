@@ -372,6 +372,7 @@ def _node(row: MdmDeptModel) -> MdmDept:
         name=row.name,
         sort=row.sort,
         status=row.status,
+        leader_id=row.leader_id,
     )
 
 

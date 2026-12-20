@@ -83,6 +83,7 @@ class MdmDept(BaseSchema):
     name: str = Field(description="部门名称")
     sort: int = Field(default=0, description="排序值")
     status: str = Field(default="enabled", description="状态（enabled / disabled）")
+    leader_id: int | None = Field(default=None, description="部门负责人用户 ID（可选）")
     children: Annotated[ConcurrentStableList[MdmDept], CONTRACT_COLLECTION] = Field(
         default_factory=CONTRACT_STABLE_LIST, description="子部门（嵌套树）"
     )

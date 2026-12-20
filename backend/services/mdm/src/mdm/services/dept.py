@@ -167,6 +167,7 @@ class DeptService(BaseFrameworkObject):
         name: str,
         parent_id: int | None,
         sort: int,
+        leader_id: int | None = None,
         actor: int | None = None,
     ) -> MdmDept:
         """新建部门（校验编码格式与唯一、父部门、深度与同父名称唯一）。
@@ -176,6 +177,7 @@ class DeptService(BaseFrameworkObject):
             name: 部门名称。
             parent_id: 父部门 id；None 表示根部门。
             sort: 同级排序。
+            leader_id: 部门负责人用户 ID（可选；只存形态，用户存在性由消费方运行期校验）。
             actor: 操作者（审计占位用）。
 
         Returns:
@@ -222,6 +224,7 @@ class DeptService(BaseFrameworkObject):
                 ancestors=ancestors,
                 sort=sort,
                 status=STATUS_ENABLED,
+                leader_id=leader_id,
             )
             await self._publish(dept.id, CHANGE_CREATED)
         return dept
@@ -234,10 +237,12 @@ class DeptService(BaseFrameworkObject):
         name: str | None = None,
         sort: int | None = None,
         status: str | None = None,
+        leader_id: int | None = None,
+        leader_provided: bool = False,
         version: int | None = None,
         actor: int | None = None,
     ) -> MdmDept:
-        """修改部门（编码 / 名称 / 排序 / 状态；`version` 乐观锁比对）。
+        """修改部门（编码 / 名称 / 排序 / 状态 / 负责人；`version` 乐观锁比对）。
 
         Args:
             dept_id: 部门 id。
@@ -245,6 +250,8 @@ class DeptService(BaseFrameworkObject):
             name: 新名称；None 不改。
             sort: 新排序；None 不改。
             status: 新状态；None 不改。
+            leader_id: 新负责人用户 ID；仅在 `leader_provided=True` 时生效（None 即显式清空）。
+            leader_provided: 请求是否显式携带 `leader_id` 字段。
             version: 客户端版本（提供时比对，冲突抛统一并发冲突）。
             actor: 操作者（审计占位用）。
 
@@ -277,6 +284,8 @@ class DeptService(BaseFrameworkObject):
                 dept.sort = sort
             if status is not None:
                 dept.status = status
+            if leader_provided:
+                dept.leader_id = leader_id
             await self._depts.flush()
             await self._publish(dept.id, CHANGE_UPDATED)
         return dept
@@ -469,6 +478,7 @@ def _build_tree(rows: ConcurrentStableList[MdmDept]) -> ConcurrentStableList[Dep
                 ancestors=row.ancestors,
                 sort=row.sort,
                 status=row.status,
+                leader_id=row.leader_id,
             ),
         )
         order.add(row.id)

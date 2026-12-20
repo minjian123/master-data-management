@@ -142,7 +142,11 @@ async def create_dept(
         if payload is not None:
             return ApiResponse.ok(DeptItem.model_validate(payload))
     dept = await _service(uow, config, outbox).create_dept(
-        code=req.code, name=req.name, parent_id=req.parent_id, sort=req.sort
+        code=req.code,
+        name=req.name,
+        parent_id=req.parent_id,
+        sort=req.sort,
+        leader_id=req.leader_id,
     )
     result = _item(dept)
     _audit(audit, dept)
@@ -185,6 +189,8 @@ async def update_dept(
         name=req.name,
         sort=req.sort,
         status=req.status,
+        leader_id=req.leader_id,
+        leader_provided="leader_id" in req.model_fields_set,
         version=req.version,
     )
     _audit(audit, dept)

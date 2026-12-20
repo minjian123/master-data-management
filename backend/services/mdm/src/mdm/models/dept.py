@@ -46,3 +46,6 @@ class MdmDept(BaseModel):
     name: Mapped[str] = mapped_column(String(128), comment="部门名称（同父唯一）")
     sort: Mapped[int] = mapped_column(Integer, default=0, comment="同级排序")
     status: Mapped[str] = mapped_column(String(16), default=STATUS_ENABLED, comment="状态（enabled / disabled）")
+    leader_id: Mapped[int | None] = mapped_column(
+        SnowflakeId, nullable=True, comment="部门负责人用户 ID（逻辑外键 → sys_user.id，跨服务）"
+    )

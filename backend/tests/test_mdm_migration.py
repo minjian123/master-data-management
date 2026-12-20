@@ -112,13 +112,33 @@ def _sync_table_names(url: str) -> set[str]:
         engine.dispose()
 
 
+def _sync_column_names(url: str, table: str) -> set[str]:
+    """经同步引擎取指定表列名集合（降级后核对列移除用）。
+
+    Args:
+        url: 异步连接串（SQLite 文件库）。
+        table: 表名。
+
+    Returns:
+        set[str]: 列名集合。
+    """
+    from sqlalchemy import create_engine
+
+    engine = create_engine(url.replace("+aiosqlite", ""))
+    try:
+        with engine.connect() as connection:
+            return _column_names(connection, table)
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.kiwi_id(2255)
 def test_mdm_tenant_series_registered() -> None:
-    """清单注册：`mdm:tenant` 有脚本、清单头为 `0006_outbox_trace_id`、域表集为六表（基础设施另计）。"""
+    """清单注册：`mdm:tenant` 有脚本、清单头为 `0007_dept_leader`、域表集为六表（基础设施另计）。"""
     register()
     series = resolve_series(_SERIES)
     assert has_revisions(series)
-    assert head_revision(series) == "0006_outbox_trace_id"
+    assert head_revision(series) == "0007_dept_leader"
     tables = series_tables(MDM_DOMAIN, "tenant")
     assert all(name in tables for name in _MDM_TABLES)
     unit = unit_tables((MDM_DOMAIN,), "tenant")
@@ -138,11 +158,13 @@ async def test_mdm_tenant_migration_upgrades_with_zero_drift(tmp_path: Path) -> 
             names = await connection.run_sync(_table_names)
             diffs = await connection.run_sync(_metadata_diff)
             outbox_columns = await connection.run_sync(_column_names, "sys_outbox")
+            dept_columns = await connection.run_sync(_column_names, "mdm_dept")
     finally:
         await engine.dispose()
 
     assert all(name in names for name in (*_MDM_TABLES, *_INFRA_TABLES))
     assert "trace_id" in outbox_columns  # 0006：发件箱链路 id（真库演练检出后补）
+    assert "leader_id" in dept_columns  # 0007：部门负责人用户 ID
     assert diffs == []
 
 
@@ -159,6 +181,7 @@ def test_mdm_tenant_migration_downgrades(tmp_path: Path) -> None:
     assert all(name in names for name in _MDM_TABLES_BASE)
     assert "mdm_user_dept" not in names
     assert not any(name in names for name in _INFRA_TABLES)
+    assert "leader_id" not in _sync_column_names(url, "mdm_dept")
 
 
 @pytest.mark.kiwi_id(2268)

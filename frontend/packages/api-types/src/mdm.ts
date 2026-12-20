@@ -32,6 +32,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mdm/approver-resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolve Approvers
+         * @description 解析组织主体候选用户 ID（去重升序）。
+         *
+         *     Args:
+         *         uow: 请求级工作单元。
+         *         kind: 主体类型。
+         *         key: 主体键。
+         *         include_children: 仅 `dept` 生效。
+         *         mode: 仅 `initiator-manager` 生效。
+         *
+         *     Returns:
+         *         ApiResponse[ApproverResolveResult]: 候选用户 ID 列表。
+         */
+        get: operations["resolve_approvers_api_v1_mdm_approver_resolve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mdm/data-source/dept-tree": {
         parameters: {
             query?: never;
@@ -1014,6 +1044,20 @@ export interface components {
              */
             message: string;
         };
+        /** ApiResponse[ApproverResolveResult] */
+        ApiResponse_ApproverResolveResult_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["ApproverResolveResult"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+        };
         /** ApiResponse[BasePageResponse[MdmPost]] */
         ApiResponse_BasePageResponse_MdmPost__: {
             /**
@@ -1280,6 +1324,17 @@ export interface components {
              */
             message: string;
         };
+        /**
+         * ApproverResolveResult
+         * @description 审批人候选用户解析结果（去重、按用户 ID 升序；不含联系方式等敏感字段）。
+         */
+        ApproverResolveResult: {
+            /**
+             * User Ids
+             * @description 候选用户 ID 列表（去重升序）
+             */
+            user_ids?: number[];
+        };
         /** BasePageResponse[MdmPost] */
         BasePageResponse_MdmPost_: {
             /** List */
@@ -1380,6 +1435,11 @@ export interface components {
              */
             code: string;
             /**
+             * Leader Id
+             * @description 部门负责人用户 ID（可选）
+             */
+            leader_id?: number | null;
+            /**
              * Name
              * @description 部门名称（同父唯一）
              */
@@ -1407,6 +1467,8 @@ export interface components {
             code: string;
             /** Id */
             id: string;
+            /** Leader Id */
+            leader_id?: string | null;
             /** Name */
             name: string;
             /** Parent Id */
@@ -1461,6 +1523,8 @@ export interface components {
             code: string;
             /** Id */
             id: string;
+            /** Leader Id */
+            leader_id?: string | null;
             /** Name */
             name: string;
             /** Parent Id */
@@ -1472,7 +1536,7 @@ export interface components {
         };
         /**
          * DeptUpdateRequest
-         * @description 修改部门请求（未传字段不改）。
+         * @description 修改部门请求（未传字段不改；`leader_id` 显式 null 清空）。
          */
         DeptUpdateRequest: {
             /**
@@ -1480,6 +1544,11 @@ export interface components {
              * @description 部门编码（可改）
              */
             code?: string | null;
+            /**
+             * Leader Id
+             * @description 部门负责人用户 ID（未传不改；显式 null 清空；正整数设置）
+             */
+            leader_id?: number | null;
             /**
              * Name
              * @description 部门名称
@@ -1588,6 +1657,11 @@ export interface components {
              * @description 部门 ID
              */
             id: string;
+            /**
+             * Leader Id
+             * @description 部门负责人用户 ID（可选）
+             */
+            leader_id?: string | null;
             /**
              * Name
              * @description 部门名称
@@ -1997,6 +2071,91 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+        };
+    };
+    resolve_approvers_api_v1_mdm_approver_resolve_get: {
+        parameters: {
+            query: {
+                /** @description 主体类型（post/dept/role/dept-manager/initiator-manager） */
+                kind: string;
+                /** @description 主体键（岗位/部门 ID 或编码、角色 ID、发起人用户 ID） */
+                key: string;
+                /** @description 仅 dept：是否含启用后代部门成员 */
+                include_children?: boolean;
+                /** @description 仅 initiator-manager：primary / all */
+                mode?: string;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ApproverResolveResult_"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 无权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 资源不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 服务异常 */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

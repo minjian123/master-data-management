@@ -28,6 +28,33 @@
         "title": "ApiResponse",
         "type": "object"
       },
+      "ApiResponse_ApproverResolveResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApproverResolveResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[ApproverResolveResult]",
+        "type": "object"
+      },
       "ApiResponse_BasePageResponse_MdmPost__": {
         "additionalProperties": false,
         "properties": {
@@ -541,6 +568,22 @@
         "title": "ApiResponse[UserPostIds]",
         "type": "object"
       },
+      "ApproverResolveResult": {
+        "additionalProperties": false,
+        "description": "审批人候选用户解析结果（去重、按用户 ID 升序；不含联系方式等敏感字段）。",
+        "properties": {
+          "user_ids": {
+            "description": "候选用户 ID 列表（去重升序）",
+            "items": {
+              "type": "integer"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "title": "ApproverResolveResult",
+        "type": "object"
+      },
       "BasePageResponse_MdmPost_": {
         "additionalProperties": false,
         "properties": {
@@ -740,6 +783,18 @@
             "title": "Code",
             "type": "string"
           },
+          "leader_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "部门负责人用户 ID（可选）",
+            "title": "Leader Id"
+          },
           "name": {
             "description": "部门名称（同父唯一）",
             "maxLength": 128,
@@ -788,6 +843,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "leader_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leader Id"
           },
           "name": {
             "title": "Name",
@@ -909,6 +975,17 @@
             "title": "Id",
             "type": "string"
           },
+          "leader_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leader Id"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -946,7 +1023,7 @@
       },
       "DeptUpdateRequest": {
         "additionalProperties": false,
-        "description": "修改部门请求（未传字段不改）。",
+        "description": "修改部门请求（未传字段不改；`leader_id` 显式 null 清空）。",
         "properties": {
           "code": {
             "anyOf": [
@@ -961,6 +1038,18 @@
             ],
             "description": "部门编码（可改）",
             "title": "Code"
+          },
+          "leader_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "部门负责人用户 ID（未传不改；显式 null 清空；正整数设置）",
+            "title": "Leader Id"
           },
           "name": {
             "anyOf": [
@@ -1153,6 +1242,18 @@
             "description": "部门 ID",
             "title": "Id",
             "type": "string"
+          },
+          "leader_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "部门负责人用户 ID（可选）",
+            "title": "Leader Id"
           },
           "name": {
             "description": "部门名称",
@@ -1848,6 +1949,158 @@
         },
         "summary": "Root",
         "x-error-codes": []
+      }
+    },
+    "/api/v1/mdm/approver-resolve": {
+      "get": {
+        "description": "解析组织主体候选用户 ID（去重升序）。\n\nArgs:\n    uow: 请求级工作单元。\n    kind: 主体类型。\n    key: 主体键。\n    include_children: 仅 `dept` 生效。\n    mode: 仅 `initiator-manager` 生效。\n\nReturns:\n    ApiResponse[ApproverResolveResult]: 候选用户 ID 列表。",
+        "operationId": "resolve_approvers_api_v1_mdm_approver_resolve_get",
+        "parameters": [
+          {
+            "description": "主体类型（post/dept/role/dept-manager/initiator-manager）",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "主体类型（post/dept/role/dept-manager/initiator-manager）",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "主体键（岗位/部门 ID 或编码、角色 ID、发起人用户 ID）",
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "主体键（岗位/部门 ID 或编码、角色 ID、发起人用户 ID）",
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "仅 dept：是否含启用后代部门成员",
+            "in": "query",
+            "name": "include_children",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "仅 dept：是否含启用后代部门成员",
+              "title": "Include Children",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "仅 initiator-manager：primary / all",
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "primary",
+              "description": "仅 initiator-manager：primary / all",
+              "maxLength": 16,
+              "minLength": 1,
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ApproverResolveResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "无权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "资源不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "限流"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse"
+                }
+              }
+            },
+            "description": "服务异常"
+          }
+        },
+        "summary": "Resolve Approvers",
+        "tags": [
+          "mdm-approver"
+        ]
       }
     },
     "/api/v1/mdm/data-source/dept-tree": {

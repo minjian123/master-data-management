@@ -12,6 +12,7 @@
 """
 
 __all__ = [
+    "CAPABILITY_MDM_APPROVER_RESOLVE",
     "CAPABILITY_MDM_ROLE_DEPTS_ASSIGN",
     "CAPABILITY_MDM_ROLE_POSTS_ASSIGN",
     "CAPABILITY_MDM_USER_DEPTS_ASSIGN",
@@ -19,6 +20,9 @@ __all__ = [
     "CAPABILITY_MDM_USER_ROLES",
     "MDM_CAPABILITIES",
 ]
+
+CAPABILITY_MDM_APPROVER_RESOLVE = "mdm.mdm.approver-resolve"
+"""审批人候选用户解析（只读出口；消费方 = 工作流服务）。"""
 
 CAPABILITY_MDM_USER_ROLES = "mdm.mdm.user-roles"
 """按用户解析角色（只读出口；消费方 = 平台权限计算）。"""
@@ -36,6 +40,7 @@ CAPABILITY_MDM_ROLE_DEPTS_ASSIGN = "mdm.mdm.role-depts.assign"
 """内部写通道：全量覆盖角色部门（消费方 = 平台宿主编排）。"""
 
 MDM_CAPABILITIES: tuple[str, ...] = (
+    CAPABILITY_MDM_APPROVER_RESOLVE,
     CAPABILITY_MDM_USER_ROLES,
     CAPABILITY_MDM_USER_POSTS_ASSIGN,
     CAPABILITY_MDM_USER_DEPTS_ASSIGN,

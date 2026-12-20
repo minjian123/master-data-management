@@ -22,6 +22,7 @@ class DeptTreeNode(BaseSchema):
     ancestors: str
     sort: int
     status: str
+    leader_id: SnowflakeIdStr | None = None
     children: Annotated[ConcurrentStableList[DeptTreeNode], CONTRACT_COLLECTION] = Field(
         default_factory=CONTRACT_STABLE_LIST
     )
@@ -48,6 +49,7 @@ class DeptItem(BaseSchema):
     ancestors: str
     sort: int
     status: str
+    leader_id: SnowflakeIdStr | None = None
 
 
 class DeptCreateRequest(BaseSchema):
@@ -59,15 +61,19 @@ class DeptCreateRequest(BaseSchema):
     name: str = Field(min_length=1, max_length=128, description="部门名称（同父唯一）")
     parent_id: SnowflakeIdStr | None = Field(default=None, description="父部门 id（空 = 根部门）")
     sort: int = Field(default=0, description="同级排序")
+    leader_id: SnowflakeIdStr | None = Field(default=None, description="部门负责人用户 ID（可选）")
 
 
 class DeptUpdateRequest(BaseSchema):
-    """修改部门请求（未传字段不改）。"""
+    """修改部门请求（未传字段不改；`leader_id` 显式 null 清空）。"""
 
     code: str | None = Field(default=None, min_length=1, max_length=64, description="部门编码（可改）")
     name: str | None = Field(default=None, min_length=1, max_length=128, description="部门名称")
     sort: int | None = Field(default=None, description="同级排序")
     status: str | None = Field(default=None, description="状态（enabled / disabled）")
+    leader_id: SnowflakeIdStr | None = Field(
+        default=None, description="部门负责人用户 ID（未传不改；显式 null 清空；正整数设置）"
+    )
     version: int | None = Field(default=None, description="客户端版本（乐观锁比对）")
 
 

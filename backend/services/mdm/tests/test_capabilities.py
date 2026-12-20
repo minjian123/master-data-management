@@ -11,13 +11,19 @@ from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableList
 from bms_core.registry.products import local_manifest_paths, parse_manifest_text
 from bms_core.services.module_registry import CollaborationRecord
 
-from mdm.capabilities import MDM_CAPABILITIES
+from mdm.capabilities import CAPABILITY_MDM_APPROVER_RESOLVE, MDM_CAPABILITIES
 
 PRODUCT_KEY = "mdm"
 """本产品标识（清单归属）。"""
 
 PLATFORM_CONSUMER = "platform"
 """收编能力的默认消费方（宿主编排服务）。"""
+
+WORKFLOW_CONSUMER = "workflow"
+"""审批人解析能力的默认消费方（工作流服务）。"""
+
+_CONSUMER_OVERRIDES = {CAPABILITY_MDM_APPROVER_RESOLVE: WORKFLOW_CONSUMER}
+"""按能力声明的默认消费方差异（未登记项默认 ``platform``）。"""
 
 
 def _declared(paths: ConcurrentStableList[Path] | None = None) -> ConcurrentStableDict[str, CollaborationRecord]:
@@ -40,7 +46,7 @@ def _declared(paths: ConcurrentStableList[Path] | None = None) -> ConcurrentStab
 
 
 def test_mdm_capabilities_match_manifest() -> None:
-    """五个端点能力逐项在清单中声明：同域（mdm）／有访问面／默认消费方含 platform。"""
+    """端点能力逐项在清单中声明：同域（mdm）／有访问面／默认消费方符合各自口径。"""
     declared = _declared()
 
     missing = [name for name in MDM_CAPABILITIES if name not in declared]
@@ -48,9 +54,10 @@ def test_mdm_capabilities_match_manifest() -> None:
 
     for name in MDM_CAPABILITIES:
         record = declared[name]
+        expected_consumer = _CONSUMER_OVERRIDES.get(name, PLATFORM_CONSUMER)
         assert record.domain == "mdm", f"能力 {name} 的提供方业务域应为 mdm"
         assert record.path, f"能力 {name} 缺访问面路径"
-        assert PLATFORM_CONSUMER in record.default_consumers, f"能力 {name} 的默认消费方缺 {PLATFORM_CONSUMER}"
+        assert expected_consumer in record.default_consumers, f"能力 {name} 的默认消费方缺 {expected_consumer}"
 
 
 def test_declared_skips_foreign_manifest(tmp_path: Path) -> None:

@@ -68,6 +68,14 @@ status = "enabled"
 # 访问面须能在本仓公开契约 `deploy/contracts/mdm.json` 的 paths 中定位（参数名归一化比较）。
 
 [[collaborations]]
+name = "mdm.mdm.approver-resolve"
+domain = "mdm"
+kind = "read"
+path = "/api/v1/mdm/approver-resolve"
+contract_version = "0.1.0"
+default_consumers = ["workflow"]
+
+[[collaborations]]
 name = "mdm.mdm.user-roles"
 domain = "mdm"
 kind = "read"
