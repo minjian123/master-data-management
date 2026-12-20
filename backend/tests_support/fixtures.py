@@ -8,6 +8,7 @@ import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from bms_core.core.config import Settings, get_settings
@@ -19,15 +20,14 @@ from bms_core.core.context import (
     current_trace_id,
     current_user_id,
 )
-from bms_core.testing.fixtures import (
-    ns,
-    shared_platform_db_url,
-    shared_platform_engine,
-    shared_tenant_db_url,
-    shared_tenant_engine,
-)
+from bms_core.db.sqlite import create_async_engine
+from bms_core.testing import namespace as namespace_module
+from bms_core.testing.namespace import Namespace
+from bms_core.testing.paths import project_root
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import NullPool
 
 from mdm.main import ApplicationFactory
 from tests_support.tenant_source import install_fake_tenant_source
@@ -93,6 +93,21 @@ def isolate_settings(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureReq
         if key.startswith("BMS_") and not key.startswith(_KEPT_ENV_PREFIXES):
             monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("BMS_ENV", "test")
+    # 新基座测试隔离口径（与 bms 15_07 系统档测试环境对齐）：无平台对端时不拉拓扑 / 不启消费组 /
+    # 不连真实 Redis 与租约；缓存用内存，权限 / 数据范围回落 null 占位；运行期 DDL 与自动建表关闭。
+    monkeypatch.setenv("BMS_TOPOLOGY__DISTRIBUTE", "false")
+    monkeypatch.setenv("BMS_EVENT_CONSUMER__ENABLED", "false")
+    monkeypatch.setenv("BMS_WORKER_ID__ENABLED", "false")
+    monkeypatch.setenv("BMS_AUDIT_LOG__ENABLED", "false")
+    monkeypatch.setenv("BMS_REDIS__PROVIDER", "")
+    monkeypatch.setenv("BMS_REDIS__REQUIRED", "false")
+    monkeypatch.setenv("BMS_CACHE__PROVIDER", "memory")
+    monkeypatch.setenv("BMS_DICT_CACHE_REGION__PROVIDER", "")
+    monkeypatch.setenv("BMS_PERMISSION__PROVIDER", "")
+    monkeypatch.setenv("BMS_DATA_SCOPE__PROVIDER", "")
+    monkeypatch.setenv("BMS_DISTRIBUTED_LOCK__PROVIDER", "")
+    monkeypatch.setenv("BMS_CONSISTENCY_BARRIER__PROVIDER", "")
+    monkeypatch.setenv("BMS_TRANSACTION_MANAGER__TRANSACTION_RECOVERY", "null")
     # 共享库：清 sqlite_dir 基址与连接串模板，使显式 URL 生效
     monkeypatch.setenv("BMS_DATABASE__SQLITE_DIR", "")
     monkeypatch.setenv("BMS_DATABASE__PLATFORM__URL_TEMPLATE", "")
@@ -199,6 +214,100 @@ def reset_request_context() -> Iterator[None]:
     current_user_id.set(None)
 
 
+def _session_db_url(name: str) -> str:
+    """构造本进程会话独占的共享测试库连接串（`.cache/test/<name>_<pid>_<rand>.db`）。
+
+    与共享基座新版「会话独占准备库」口径一致：每进程一个临时库，互不串数据、结构按当前模型新建。
+
+    Args:
+        name: 逻辑库名（`platform` / `tenant`）。
+
+    Returns:
+        str: SQLite 异步连接串。
+    """
+    directory = project_root() / ".cache" / "test"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{name}_{os.getpid()}_{uuid4().hex[:8]}.db"
+    return f"sqlite+aiosqlite:///{path.as_posix()}"
+
+
+@pytest.fixture(scope="session")
+def shared_platform_db_url(platform_db_prepare: Callable[[str], None]) -> str:
+    """共享平台库（本会话独占临时文件库，按当前模型建表与种子）。
+
+    Args:
+        platform_db_prepare: 平台库准备集（模型建表 + 种子租户对齐）。
+
+    Returns:
+        str: 平台库连接串。
+    """
+    url = _session_db_url("platform")
+    platform_db_prepare(url)
+    return url
+
+
+@pytest.fixture(scope="session")
+def shared_tenant_db_url(tenant_db_prepare: Callable[[str], None]) -> str:
+    """共享租户库（本会话独占临时文件库，按当前模型建表与参数种子）。
+
+    Args:
+        tenant_db_prepare: 租户库准备集（域建表 + 系统参数种子）。
+
+    Returns:
+        str: 租户库连接串。
+    """
+    url = _session_db_url("tenant")
+    tenant_db_prepare(url)
+    return url
+
+
+@pytest.fixture
+async def shared_platform_engine(shared_platform_db_url: str) -> AsyncIterator[AsyncEngine]:
+    """共享平台库引擎（用例级 NullPool，用完即断）。
+
+    Args:
+        shared_platform_db_url: 平台库连接串。
+
+    Yields:
+        AsyncEngine: 平台库引擎。
+    """
+    engine = create_async_engine(shared_platform_db_url, poolclass=NullPool)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def shared_tenant_engine(shared_tenant_db_url: str) -> AsyncIterator[AsyncEngine]:
+    """共享租户库引擎（用例级 NullPool，用完即断）。
+
+    Args:
+        shared_tenant_db_url: 租户库连接串。
+
+    Yields:
+        AsyncEngine: 租户库引擎。
+    """
+    engine = create_async_engine(shared_tenant_db_url, poolclass=NullPool)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+def ns(request: pytest.FixtureRequest) -> Iterator[Namespace]:
+    """当前用例的命名空间（单库叠加下生成唯一编码 / 限定断言）。
+
+    Args:
+        request: pytest 夹具请求。
+
+    Yields:
+        Namespace: 用例命名空间。
+    """
+    yield namespace_module.for_test(request)
+
+
 @pytest.fixture
 async def service_app() -> AsyncIterator[FastAPI]:
     """本服务应用实例夹具（经 lifespan 装配；供应用级断言与 `client` 共用）。
@@ -230,26 +339,22 @@ _prepared = False
 
 
 def prepare_shared_db_session() -> None:
-    """会话起始准备：钉定工程根 → 串行化 DDL → 清空共享测试库（与基座测试插件同口径）。
+    """会话起始准备：钉定工程根 → 串行化 DDL（与基座测试插件同口径）。
 
-    为什么需要在 mdm 侧显式调用：mdm 的 `addopts` 只加载覆盖率入口插件，不加载
+    为什么需要在 mdm 侧显式做：mdm 的 `addopts` 只加载覆盖率入口插件，不加载
     `bms_core.testing.plugin`——直接加载它会在导入期把 `bms_core.core.config` 拉到
     `mdm` 导入（`BMS_BACKEND_ROOT` 尚未声明）之前，配置目录被固定成 bms 仓，mdm 配置
-    用例全红。故这里只复用基座的三个会话级原语，不整包加载插件。
+    用例全红。故这里只复用基座的会话级原语（工程根与 DDL 容错）。
 
-    **必须清库**：共享测试库（`.cache/test/{platform,tenant}.db`）按会话复用，若不清空，
-    上一会话写入的部门 / 岗位编码会让下一会话的创建用例撞唯一约束（CI runner 工作区
-    复用，且本地重复跑同样复现）。
+    共享测试库按进程会话独占临时文件库（见 `_session_db_url`），每会话按当前模型新建，
+    无需跨会话清库；`own_db` 用例各自使用独占临时库。
     """
     global _prepared
     if _prepared:
         return
     _prepared = True
     from bms_core.testing import ddl
-    from bms_core.testing import fixtures as base_fixtures
+    from bms_core.testing.paths import configure_project_root
 
-    base_fixtures.configure_project_root(os.getcwd())
+    configure_project_root(os.getcwd())
     ddl.serialize_ddl()
-    failed = base_fixtures.clear_shared_db_files()
-    if failed:
-        print(f"[mdm tests] 共享测试库清理失败（句柄占用），本次沿用旧库：{failed}")

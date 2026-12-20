@@ -1,53 +1,63 @@
-"""mdm 侧共享测试库准备集（薄壳）：转发基座通用实现 `bms_core.testing.shared_db`。
+"""mdm 侧共享测试库准备集（本仓本地实现，适配当前 ``bms_core`` 测试基座）。
 
-2026-11-04 收敛：准备集实现下沉基座（只依赖 `bms_core` 自身），平台仓 / mdm / msg 共用一份，
-本仓只在此声明差异：
+与基座新测试体系保持同一目标（每会话独占临时库、按当前模型建表），但不依赖平台
+``deploy/initdata`` 数据文件与 ``bms_core.config.seed`` 导入期加载：
 
-- **平台库**：先注册本产品表归属（`services.table_registry.register()`，供归属视图与对账用例），
-  再导入 mdm 自有模型（`mdm.models::MODEL_MODULES`）后建表；本仓平台库仅作测试底座，不种服务目录；
-  种子租户与主键对齐沿用基座默认（`demo → 1001` / `acme → 2002`，与 `FakeTenantSource` 同口径）。
-- **租户库**：域集合取本仓已知域（`mdm`，由 `deploy/boundaries/domain_layout.json` 与表归属派生），
-  建表集经基座 `domains_metadata` 按「域 × 数据源」派生，已含 `mdm_*` 六表 + 基础设施表。
+- **平台库**：登记本产品表归属 → 导入基座公共 / 基础模型与本产品模型 → 幂等建表；
+- **租户库**：同上（本仓测试库用于组织域与基础设施表，不种平台系统参数；消费方默认值由代码兜底）。
 
-`.ready` 版本戳由本文件源码摘要派生（`bms_core.testing.fixtures::version_for`），准备内容一改即自动重建。
+函数签名保持 ``prepare_platform(url)`` / ``prepare_tenant(url)``，供 ``tests_support.fixtures``
+的会话级临时库夹具调用；建表走基座 ``apply_metadata_schema``（与生产启动期同一建表出口）。
 """
 
 from __future__ import annotations
 
-from bms_core.testing import shared_db as base_shared_db
-from bms_core.testing.shared_db import SEED_TENANT_IDS
+from importlib import import_module
+
+from bms_core.db.bootstrap import apply_metadata_schema
+from bms_core.db.migration import BASE_MODEL_MODULES, COMMON_MODEL_MODULES
+from bms_core.models.base import Base
 
 from services.table_registry import register as register_tables
 
 __all__ = ["SEED_TENANT_IDS", "prepare_platform", "prepare_tenant"]
 
+SEED_TENANT_IDS: tuple[tuple[str, int], ...] = (("demo", 1001), ("acme", 2002))
+"""兼容导出：种子租户编码 → 固定主键（与基座测试租户口径一致）。"""
 
-def _product_model_modules() -> tuple[str, ...]:
-    """本产品自有模型模块（导入即把表登记进 `Base.metadata`）。
 
-    Returns:
-        tuple[str, ...]: 模型模块清单。
-    """
+def _import_models() -> None:
+    """导入基座公共模型与本仓产品模型（登记 ``Base.metadata``）。"""
+    for module in (*BASE_MODEL_MODULES, *COMMON_MODEL_MODULES):
+        import_module(module)
     from mdm.models import MODEL_MODULES
 
-    return tuple(MODEL_MODULES)
+    for module in MODEL_MODULES:
+        import_module(module)
+
+
+def _create_metadata(url: str, *, target: str) -> None:
+    """按当前 ``Base.metadata`` 幂等建表（与基座建表出口同源）。"""
+    apply_metadata_schema(url, Base.metadata, target=target)
 
 
 def prepare_platform(url: str) -> None:
-    """准备平台库：表归属登记 → 导入产品模型 → 建表 → 种子租户 → 主键对齐（幂等）。
+    """准备平台测试库：登记表归属 → 导入模型 → 建表（幂等）。
 
     Args:
         url: 共享平台库连接串。
     """
     register_tables()
-    base_shared_db.prepare_platform(url, model_modules=_product_model_modules())
+    _import_models()
+    _create_metadata(url, target="mdm-test-platform")
 
 
 def prepare_tenant(url: str) -> None:
-    """准备租户库：域并集（`mdm`）建表 → 系统参数种子（幂等）。
+    """准备租户测试库：登记表归属 → 导入模型 → 建表（幂等）。
 
     Args:
         url: 共享租户库连接串。
     """
     register_tables()
-    base_shared_db.prepare_tenant(url, model_modules=_product_model_modules())
+    _import_models()
+    _create_metadata(url, target="mdm-test-tenant")
