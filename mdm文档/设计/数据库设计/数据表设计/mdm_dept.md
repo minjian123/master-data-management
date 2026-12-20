@@ -12,7 +12,7 @@
 | 覆盖模块 | 03-部门管理（组织架构树） |
 | 上游依据 | 《[概要设计 · 部门管理](../../概要设计/03_概要设计_部门管理.md)》、《[架构设计 · 总览](../../架构设计/01_架构设计_总览.md)》「域服务划分与数据边界」节 |
 | ORM 模型 | `mdm/models/dept.py::MdmDept`（继承 `BaseModel`） |
-| 状态 | 已落库（需求 `01-2` / 任务 `01_02`，2026-10-07；`code` 列随嵌套子任务 `02-01` 于 2026-10-08 新增；系统字段 `form_key` 随嵌套子任务 `02-04` 于 2026-10-22 补齐） |
+| 状态 | 已落库（需求 `01-2` / 任务 `01_02`，2026-10-07；`code` 列随嵌套子任务 `02-01` 于 2026-10-08 新增；系统字段 `form_key` 随嵌套子任务 `02-04` 于 2026-10-22 补齐；可空 `leader_id` 部门负责人字段随嵌套子任务 `01_08` 于 2026-12-20 新增） |
 | 相关节点 | [数据库设计总览](../01_数据库设计_总览.md)、[mdm_post](mdm_post.md)、[mdm_role_dept](mdm_role_dept.md) |
 
 ## 2. 字段 <a id="fields"></a>
@@ -25,6 +25,7 @@
 | `form_key` | VARCHAR(64) | 否 | 与 `deleted_at` 复合唯一 | **系统字段**：表单标识（固定 `mdm_dept`；多表联合取数的表判别列，保存后不变） |
 | `code` | VARCHAR(64) | 否 | 与 `deleted_at` 复合唯一 | 部门编码（租户内唯一；格式受 `mdm.dept_code_pattern` 约束；创建后可修改） |
 | `parent_id` | BIGINT | 是 | — | 父部门 id（逻辑外键 → 本表 `id`，同库）；根部门为空 |
+| `leader_id` | BIGINT | 是 | — | 部门负责人用户 ID（逻辑外键 → bms `sys_user.id`，跨服务，无物理外键；本表只做形态 / 乐观锁 / 审计，用户存在性与启用状态由消费方运行期过滤） |
 | `ancestors` | VARCHAR(512) | 否 | 默认 `/` | 祖先 id 路径（如 `/1/5/9/`），供子树查询与 `@dept_subtree` 展开 |
 | `name` | VARCHAR(128) | 否 | 与 `parent_id` + `deleted_at` 复合唯一 | 部门名称 |
 | `sort` | INT | 否 | 默认 0 | 同级排序 |
@@ -65,5 +66,6 @@
 | 2026-10-08 | v2 | 增 `code` 部门编码列（必填 / 租户内唯一 / 可改）与唯一约束 `uq_mdm_dept_code_deleted_at`；存量按 `id` 升序回填 `DEPT` + 定长序号（迁移 `0003_dept_code`） | minjian |
 | 2026-10-22 | v3 | 系统字段对齐：增 `form_key`（表单标识，固定 `mdm_dept`、保存后不变）与复合唯一 `uq_mdm_dept_form_key_deleted_at`；存量按 DDL 缺省回填（迁移 `0005_mdm_form_key`，任务 `01_02/_04`） | minjian |
 | 2026-10-23 | v4 | 服务标识归并（任务 `01_05`）：表名 `mdm_*` → `mdm_*`、迁移链 `mdm:tenant` → `mdm:tenant`、库 `mdm_{code}` → `mdm_{code}`；约束 / 索引名同步为 `uq_mdm_*` / `idx_mdm_*` | minjian |
+| 2026-12-20 | v5 | 增可空 `leader_id` 部门负责人用户 ID 列（逻辑外键 → bms `sys_user.id`，不建索引 / 物理外键；迁移 `0007_dept_leader`，任务 `01_08`） | minjian |
 
 > 数据表设计 · 与 bms《数据库开发规范》「数据表文件规范」节配套
