@@ -4,8 +4,10 @@ import runpy
 import sys
 import types
 from pathlib import Path
+from typing import Any
 
 import pytest
+from bms_core.core.concurrent import ConcurrentStableList
 from bms_core.core.config import get_settings
 from bms_core.core.exceptions import ConfigError
 
@@ -24,6 +26,18 @@ DEPLOY_KIWI_CASE_ID = 2431
 """Kiwi TCMS 用例编号（mdm 01_07 首次部署：建库 / 分链迁移 CLI）。"""
 
 
+def _argv(*args: str) -> ConcurrentStableList[str]:
+    """构造 CLI 参数（ops 入口按并发稳定列表形态接收参数）。
+
+    Args:
+        *args: 参数项。
+
+    Returns:
+        ConcurrentStableList[str]: 参数列表。
+    """
+    return ConcurrentStableList(args)
+
+
 def _enable_sqlite_templates(monkeypatch: pytest.MonkeyPatch) -> None:
     """开启 SQLite 连接串模板（贴近 dev 口径：按服务 / 租户派生库文件）。
 
@@ -38,8 +52,8 @@ def _enable_sqlite_templates(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_check_modules_cli_passes(capsys: pytest.CaptureFixture[str]) -> None:
     """清单校验 CLI：离线校验通过（退出码 0）且打印产品清单与平台侧对账范围。"""
-    assert check_modules.main([]) == 0
-    assert check_modules.main(["--offline"]) == 0
+    assert check_modules.main(_argv()) == 0
+    assert check_modules.main(_argv("--offline")) == 0
     assert "校验通过" in capsys.readouterr().out
 
 
@@ -59,12 +73,17 @@ def test_load_and_register_manifest_reports_errors(tmp_path: Path, capsys: pytes
     assert capsys.readouterr().out == ""
 
 
-def test_load_and_register_manifest_prints_warnings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """种子入口所在包不可导入：跳过并打印警示（不静默），不阻断装载。
+def test_load_and_register_manifest_prints_warnings(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """种子入口所在包不可导入：跳过并打印警示（不静默），不阻断装载且不污染全局注册表。
 
     Args:
         tmp_path: 临时目录。
         capsys: pytest 输出捕获夹具。
+        monkeypatch: pytest monkeypatch 夹具。
     """
     manifest = tmp_path / "warn.toml"
     manifest.write_text(
@@ -73,10 +92,13 @@ def test_load_and_register_manifest_prints_warnings(tmp_path: Path, capsys: pyte
         'service = "mdm"\ndb_key = "platform_mdm"\n',
         encoding="utf-8",
     )
+    registered: ConcurrentStableList[object] = ConcurrentStableList()
+    monkeypatch.setattr(check_modules, "register_manifest", registered.add)
 
     errors = check_modules.load_and_register_manifest(manifest)
 
     assert errors == []
+    assert len(registered) == 1
     assert "跳过入口校验" in capsys.readouterr().out
 
 
@@ -109,8 +131,8 @@ def test_contract_snapshot_detects_drift_and_missing(tmp_path: Path) -> None:
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_contract_snapshot_cli(tmp_path: Path) -> None:
     """契约快照 CLI：`export` / `check` 子命令可执行。"""
-    assert contract_snapshot.main(["export", "--root", str(tmp_path)]) == 0
-    assert contract_snapshot.main(["check", "--root", str(tmp_path)]) == 0
+    assert contract_snapshot.main(_argv("export", "--root", str(tmp_path))) == 0
+    assert contract_snapshot.main(_argv("check", "--root", str(tmp_path))) == 0
 
 
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
@@ -126,7 +148,7 @@ def test_migrate_dry_run_lists_mdm_databases(
 ) -> None:
     """分链迁移 dry-run：列出平台服务库与归档库（库名前缀 `mdm`），不建连。"""
     _enable_sqlite_templates(monkeypatch)
-    assert migrate.main(["--dry-run"]) == 0
+    assert migrate.main(_argv("--dry-run")) == 0
     out = capsys.readouterr().out
     assert "platform_mdm" in out
     assert "mdm.db" in out
@@ -137,7 +159,7 @@ def test_migrate_dry_run_lists_mdm_databases(
 def test_migrate_dry_run_with_tenant_codes(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """分链迁移 dry-run（租户维度）：`--code` 派生服务租户库 `mdm_demo`。"""
     _enable_sqlite_templates(monkeypatch)
-    assert migrate.main(["--dry-run", "--code", "demo"]) == 0
+    assert migrate.main(_argv("--dry-run", "--code", "demo")) == 0
     out = capsys.readouterr().out
     assert "tenant_mdm_demo" in out
     assert "mdm_demo.db" in out
@@ -149,7 +171,7 @@ def test_migrate_skips_chains_without_scripts(
 ) -> None:
     """分链迁移实跑：本期 mdm 链无脚本 → 逐目标「无脚本（跳过）」且退出码 0（不建连、不建表）。"""
     _enable_sqlite_templates(monkeypatch)
-    assert migrate.main([]) == 0
+    assert migrate.main(_argv()) == 0
     assert "无脚本（跳过）" in capsys.readouterr().out
 
 
@@ -157,21 +179,21 @@ def test_migrate_skips_chains_without_scripts(
 def test_migrate_target_platform_and_archive(monkeypatch: pytest.MonkeyPatch) -> None:
     """分链迁移目标解析：`platform` / `archive` 目标清单可构建（dry-run）。"""
     _enable_sqlite_templates(monkeypatch)
-    assert migrate.main(["--dry-run", "--target", "platform"]) == 0
-    assert migrate.main(["--dry-run", "--target", "archive"]) == 0
+    assert migrate.main(_argv("--dry-run", "--target", "platform")) == 0
+    assert migrate.main(_argv("--dry-run", "--target", "archive")) == 0
 
 
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_migrate_tenant_single_database_requires_url(capsys: pytest.CaptureFixture[str]) -> None:
     """单库模式：`--target tenant` 缺 `--url` 即明确报错（退出码 1）。"""
-    assert migrate.main(["--target", "tenant"]) == 1
+    assert migrate.main(_argv("--target", "tenant")) == 1
     assert "需显式 `--url`" in capsys.readouterr().out
 
 
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_migrate_tenants_target_requires_codes() -> None:
     """租户目标：`--target tenants` 缺 `--code` 即明确报错（退出码 1）。"""
-    assert migrate.main(["--target", "tenants"]) == 1
+    assert migrate.main(_argv("--target", "tenants")) == 1
 
 
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
@@ -185,7 +207,7 @@ def test_migrate_resolve_services_explicit_and_default() -> None:
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_db_admin_dry_run_describes_target(capsys: pytest.CaptureFixture[str]) -> None:
     """建库 CLI：dry-run 解析目标并脱敏打印（不建连）。"""
-    assert db_admin.main(["exists", "--url", "sqlite+aiosqlite:////tmp/mdm_migrcheck.db", "--dry-run"]) == 0
+    assert db_admin.main(_argv("exists", "--url", "sqlite+aiosqlite:////tmp/mdm_migrcheck.db", "--dry-run")) == 0
     out = capsys.readouterr().out
     assert "dry-run" in out
     assert "mdm_migrcheck" in out
@@ -195,7 +217,7 @@ def test_db_admin_dry_run_describes_target(capsys: pytest.CaptureFixture[str]) -
 def test_db_admin_exists_on_temporary_sqlite(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """建库 CLI：`exists` 对临时 SQLite 库判定（不存在 → 退出码 0 且提示不存在）。"""
     url = f"sqlite+aiosqlite:///{tmp_path / 'mdm_migrcheck.db'}"
-    assert db_admin.main(["exists", "--url", url]) == 0
+    assert db_admin.main(_argv("exists", "--url", url)) == 0
     assert "不存在" in capsys.readouterr().out
 
 
@@ -203,15 +225,15 @@ def test_db_admin_exists_on_temporary_sqlite(tmp_path: Path, capsys: pytest.Capt
 def test_db_admin_create_exists_drop_cycle(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """建库 CLI：`create` → `exists`（存在）→ `drop` 闭环，均退出码 0 且打印结果。"""
     url = f"sqlite+aiosqlite:///{tmp_path / 'mdm_cycle.db'}"
-    assert db_admin.main(["create", "--url", url]) == 0
+    assert db_admin.main(_argv("create", "--url", url)) == 0
     assert "新建" in capsys.readouterr().out
-    assert db_admin.main(["create", "--url", url]) == 0  # 幂等：已存在跳过
+    assert db_admin.main(_argv("create", "--url", url)) == 0  # 幂等：已存在跳过
     assert "已存在（跳过）" in capsys.readouterr().out
-    assert db_admin.main(["exists", "--url", url]) == 0
+    assert db_admin.main(_argv("exists", "--url", url)) == 0
     assert "存在" in capsys.readouterr().out
-    assert db_admin.main(["drop", "--url", url]) == 0
+    assert db_admin.main(_argv("drop", "--url", url)) == 0
     assert "已删除" in capsys.readouterr().out
-    assert db_admin.main(["drop", "--url", url]) == 0  # 幂等：不存在跳过
+    assert db_admin.main(_argv("drop", "--url", url)) == 0  # 幂等：不存在跳过
     assert "不存在（跳过）" in capsys.readouterr().out
 
 
@@ -219,12 +241,12 @@ def test_db_admin_create_exists_drop_cycle(tmp_path: Path, capsys: pytest.Captur
 def test_db_admin_reports_config_error(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """建库 CLI：目标解析失败（`ConfigError`）→ 打印原因并退出码 1。"""
 
-    def _raise(coro: object) -> int:
+    def _raise(coro: Any) -> int:
         coro.close()
         raise ConfigError("连接串非法")
 
     monkeypatch.setattr(db_admin, "asyncio", types.SimpleNamespace(run=_raise))
-    assert db_admin.main(["exists", "--url", "sqlite://"]) == 1
+    assert db_admin.main(_argv("exists", "--url", "sqlite://")) == 1
     assert "连接串非法" in capsys.readouterr().out
 
 
@@ -252,7 +274,10 @@ def test_contract_snapshot_build_app_reports_package_and_factory_errors(
     with pytest.raises(RuntimeError, match="服务包缺失"):
         contract_snapshot.build_app("missing")
 
-    monkeypatch.setattr(contract_snapshot, "import_module", lambda _name: types.SimpleNamespace())
+    def _no_factory(_name: str) -> Any:
+        return types.SimpleNamespace()
+
+    monkeypatch.setattr(contract_snapshot, "import_module", _no_factory)
     with pytest.raises(RuntimeError, match="缺少 ApplicationFactory"):
         contract_snapshot.build_app("mdm")
 
@@ -260,9 +285,10 @@ def test_contract_snapshot_build_app_reports_package_and_factory_errors(
         def create(self, _settings: object) -> object:
             raise ValueError("起不来")
 
-    monkeypatch.setattr(
-        contract_snapshot, "import_module", lambda _name: types.SimpleNamespace(ApplicationFactory=_Boom)
-    )
+    def _boom_factory(_name: str) -> Any:
+        return types.SimpleNamespace(ApplicationFactory=_Boom)
+
+    monkeypatch.setattr(contract_snapshot, "import_module", _boom_factory)
     with pytest.raises(RuntimeError, match="服务应用构建失败"):
         contract_snapshot.build_app("mdm")
 
@@ -272,7 +298,11 @@ def test_contract_snapshot_export_reports_validation_failures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """导出：单服务契约校验失败时汇总打印并退出码 1（不写文件）。"""
-    monkeypatch.setattr(contract_snapshot, "_validate", lambda record, openapi: ["契约缺 title"])
+
+    def _invalid(_record: object, _openapi: object) -> ConcurrentStableList[str]:
+        return ConcurrentStableList(("契约缺 title",))
+
+    monkeypatch.setattr(contract_snapshot, "_validate", _invalid)
     assert contract_snapshot.export(tmp_path) == 1
     assert "契约缺 title" in capsys.readouterr().err
     assert not contract_snapshot.snapshot_path(tmp_path, SERVICE_KEY).exists()
@@ -291,7 +321,11 @@ def test_contract_snapshot_check_reports_validation_failure(
 ) -> None:
     """校验：快照存在但契约校验失败时归入问题清单并退出码 1。"""
     assert contract_snapshot.export(tmp_path) == 0
-    monkeypatch.setattr(contract_snapshot, "_validate", lambda record, openapi: ["契约版本不符"])
+
+    def _invalid(_record: object, _openapi: object) -> ConcurrentStableList[str]:
+        return ConcurrentStableList(("契约版本不符",))
+
+    monkeypatch.setattr(contract_snapshot, "_validate", _invalid)
     assert contract_snapshot.check(tmp_path) == 1
     assert "契约版本不符" in capsys.readouterr().err
 
@@ -300,16 +334,20 @@ def test_contract_snapshot_check_reports_validation_failure(
 def test_migrate_single_database_targets(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """单库模式：`--target tenant` / `--target platform` 带 `--url` 时按指定库建任务（dry-run 不建连）。"""
     url = f"sqlite+aiosqlite:///{tmp_path / 'mdm_single.db'}"
-    assert migrate.main(["--target", "tenant", "--url", url, "--dry-run"]) == 0
+    assert migrate.main(_argv("--target", "tenant", "--url", url, "--dry-run")) == 0
     assert "tenant" in capsys.readouterr().out
-    assert migrate.main(["--target", "platform", "--url", url, "--dry-run"]) == 0
+    assert migrate.main(_argv("--target", "platform", "--url", url, "--dry-run")) == 0
     assert "platform_mdm" in capsys.readouterr().out
 
 
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_migrate_requires_running_service(monkeypatch: pytest.MonkeyPatch) -> None:
     """服务维度缺省解析为空（产品清单无在运服务）即明确报错，不静默空跑。"""
-    monkeypatch.setattr(migrate, "local_service_keys", lambda: [])
+
+    def _no_services() -> ConcurrentStableList[str]:
+        return ConcurrentStableList()
+
+    monkeypatch.setattr(migrate, "local_service_keys", _no_services)
     with pytest.raises(ConfigError, match="产品清单无在运服务"):
         migrate.resolve_services([])
 
@@ -337,7 +375,11 @@ async def test_migrate_run_tasks_reports_three_outcomes(monkeypatch: pytest.Monk
     tasks = migrate.ConcurrentStableList(
         [migrate.MigrationTask(series=series, label="mdm", url="sqlite+aiosqlite:///mdm_run.db")]
     )
-    monkeypatch.setattr(migrate, "head_revision", lambda _series: "rev_head")
+
+    def _head(_series: object) -> str:
+        return "rev_head"
+
+    monkeypatch.setattr(migrate, "head_revision", _head)
 
     async def _current(url: str, *, version_table: str = "", schema: str = "") -> str:
         return "rev_head"
@@ -349,9 +391,14 @@ async def test_migrate_run_tasks_reports_three_outcomes(monkeypatch: pytest.Monk
     async def _stale(url: str, *, version_table: str = "", schema: str = "") -> str:
         return "rev_old"
 
-    upgrades: list[str] = []
+    upgrades: ConcurrentStableList[str] = ConcurrentStableList()
+
+    def _upgrade(_series: object, _url: str, schema: str | None = None) -> None:
+        del schema
+        upgrades.add(_url)
+
     monkeypatch.setattr(migrate, "current_revision", _stale)
-    monkeypatch.setattr(migrate, "upgrade_series", lambda _series, _url, schema=None: upgrades.append(_url))
+    monkeypatch.setattr(migrate, "upgrade_series", _upgrade)
     summary = await migrate.run_tasks(tasks)
     assert summary.succeeded == ("mdm",) and upgrades
 
@@ -431,7 +478,11 @@ def test_provision_creates_then_skips(
 @pytest.mark.kiwi_id(KIWI_CASE_ID)
 def test_provision_reports_config_error(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """建库编排：缺省服务解析为空（产品清单无在运服务）→ 打印原因并退出码 1。"""
-    monkeypatch.setattr(provision, "local_service_keys", lambda: [])
+
+    def _no_services() -> ConcurrentStableList[str]:
+        return ConcurrentStableList()
+
+    monkeypatch.setattr(provision, "local_service_keys", _no_services)
     assert provision.main(["--dry-run"]) == 1
     assert "产品清单无在运服务" in capsys.readouterr().out
 

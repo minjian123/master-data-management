@@ -6,11 +6,10 @@
 """
 
 from collections.abc import Awaitable, Callable
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from bms_core.core.concurrent import ConcurrentStableDict, ConcurrentStableFrozenList, ConcurrentStableList
-from bms_core.db.sync import DbSession
 from bms_core.services.module_registry import SeedRecord
 from bms_core.transaction.base import BranchHandlerRegistry
 
@@ -19,6 +18,30 @@ from mdm.services.seed_executor import MdmSeedExecutor
 pytestmark = [pytest.mark.kiwi_id(3518), pytest.mark.no_shared_db]
 
 _Entry = Callable[[object, ConcurrentStableDict[str, object]], Awaitable[None]]
+
+
+class _EmptyResult:
+    """空结果集桩（台账读取恒为「未应用」）。"""
+
+    def first(self) -> None:
+        """无行。"""
+        return None
+
+
+class _NoLedgerSession:
+    """无台账的会话桩：读恒空、写忽略（钩子时序用；真库台账路径由基座台账用例覆盖）。"""
+
+    async def execute(self, statement: object) -> _EmptyResult:
+        """执行语句（不落库）。
+
+        Args:
+            statement: SQLAlchemy 语句（未使用）。
+
+        Returns:
+            _EmptyResult: 空结果集。
+        """
+        del statement
+        return _EmptyResult()
 
 
 def _record(*, name: str = "mdm-probe", db_key: str = "tenant_demo") -> SeedRecord:
@@ -110,8 +133,8 @@ async def test_hooks_wrap_every_entry() -> None:
     handler = registry.resolve("mdm-probe")
     assert handler is not None
 
-    await handler(cast("DbSession", None), ConcurrentStableDict())
-    await handler(cast("DbSession", None), ConcurrentStableDict())
+    await cast("Any", handler)(_NoLedgerSession(), ConcurrentStableDict())
+    await cast("Any", handler)(_NoLedgerSession(), ConcurrentStableDict())
 
     assert list(executor.events) == [
         "before:mdm-probe",

@@ -203,18 +203,22 @@ describe('mdm 组织域模块 · 契约对齐（01_04 · Kiwi 2261）', () => {
     const covered = new Set(calls.map((call) => `${VERB[call.method] ?? call.method} ${toTemplate(call.path)}`))
 
     const management = Object.entries(CONTRACT.paths).filter(([path]) => {
+      // 只查产品域管理面路径（`/api/v1/mdm/...`）；平台共享路由（如 `/api/v1/plugins*`）不是模块前端调用面。
+      if (!path.startsWith(`${PRODUCT_PREFIX}/`)) {
+        return false
+      }
       const relative = path.slice(PRODUCT_PREFIX.length)
-      const excluded = path === '/' || path === '/healthz' || path === '/readyz'
-      // 排除出口（`/data-source*` / `/resolve-names` / `/user-roles`）、**宿主编排内部写通道**
-      // （`/internal/*`：仅服务身份可调，由 platform 编排发起）与**跨服务事务参与端点**
-      // （`/txn/branches*`：基座协议端点，由 TM / 调用方驱动）——三者均非模块前端调用面。
+      // 排除出口（`/data-source*` / `/resolve-names` / `/user-roles` / `/approver-resolve`，后两者为
+      // 供其他服务调用的跨服务只读能力）、**宿主编排内部写通道**（`/internal/*`：仅服务身份可调，
+      // 由 platform 编排发起）与**跨服务事务参与端点**（`/txn/branches*`：基座协议端点，由 TM /
+      // 调用方驱动）——均非模块前端调用面。
       const infra = relative.startsWith('/internal/') || path.includes('/txn/')
       return (
-        !excluded &&
         !infra &&
         !relative.startsWith('/data-source') &&
         relative !== '/resolve-names' &&
-        relative !== '/user-roles'
+        relative !== '/user-roles' &&
+        relative !== '/approver-resolve'
       )
     })
 
