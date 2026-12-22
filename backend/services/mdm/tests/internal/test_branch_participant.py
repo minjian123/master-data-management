@@ -69,7 +69,9 @@ async def test_branch_handlers_registered_and_delegate_to_service(service_app: F
     """四 `op` 已登记；处理器**只调已有服务层**（用真实会话调用即写生效）。"""
     handlers = service_app.state.branch_handlers
     assert isinstance(handlers, BranchHandlerRegistry)
-    assert handlers.ops() == BRANCH_OPS
+    # 07B 02_07 起种子入口也登记进同一分支处理器注册表（`MdmSeedExecutor.register`），
+    # 故除四组业务 op 外还包含本仓 `[[seeds]] mdm-default-org` 的种子 op。
+    assert list(handlers.ops()) == [*BRANCH_OPS, "mdm-default-org"]
 
     session, engine = await mdm_env.make_session()
     try:
