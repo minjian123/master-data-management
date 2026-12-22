@@ -33,6 +33,13 @@ depth = "direct"
 ruff_cmd = "uv run --project backend ruff"
 ruff_config = "backend/pyproject.toml"
 
+# 选测规则：`mdm/mdm/` 只读数据源 / 名称解析实现的用例经 `tests_support.mdm_env` 间接使用，
+# 依赖图识别不到直接 import；改动该目录时并入 `open_read` 测试目录（覆盖空候选 / 范围交集 /
+# 命中上限等分支，避免推送环模块级覆盖率门禁因选测缺口误失败）。
+[[rules.backend.extra_tests]]
+match_prefix = "backend/services/mdm/src/mdm/mdm/"
+test_dir_suffix = "/services/mdm/tests/open_read/"
+
 [frontend]
 root = "frontend"
 groups = ["packages", "modules"]
