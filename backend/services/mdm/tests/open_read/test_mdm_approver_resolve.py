@@ -109,16 +109,14 @@ async def _seed_org(session: AsyncSession) -> ConcurrentStableDict[str, int]:
 def test_capability_declared_and_manifest_matches() -> None:
     """能力常量纳入 MDM_CAPABILITIES；清单声明 kind/path/消费方与常量同值。"""
     assert CAPABILITY_MDM_APPROVER_RESOLVE in MDM_CAPABILITIES
-    declared = None
-    for path in local_manifest_paths():
-        manifest = parse_manifest_text(path.read_text(encoding="utf-8"), source=str(path))
-        for record in manifest.collaborations:
-            if record.name == CAPABILITY_MDM_APPROVER_RESOLVE:
-                declared = record
-                break
-        if declared is not None:
-            break
-    assert declared is not None
+    paths = local_manifest_paths()
+    assert paths
+    collaboration_by_name = {
+        record.name: record
+        for path in paths
+        for record in parse_manifest_text(path.read_text(encoding="utf-8"), source=str(path)).collaborations
+    }
+    declared = collaboration_by_name[CAPABILITY_MDM_APPROVER_RESOLVE]
     assert declared.kind == "read"
     assert declared.path == _API
     assert "workflow" in declared.default_consumers
@@ -292,6 +290,12 @@ class _VerifierStub(BaseTokenVerifier):
                 domains=self._domains,
             )
         raise AuthError("用户令牌不可用（替身）")
+
+
+async def test_verifier_stub_rejects_other_audience() -> None:
+    """令牌校验替身仅放行服务令牌受众；用户令牌受众抛鉴权错误（覆盖替身失败分支）。"""
+    with pytest.raises(AuthError):
+        await _VerifierStub(service="workflow").verify("stub-token", audience="user")
 
 
 async def _api_session(service_app: FastAPI, session: AsyncSession) -> None:
